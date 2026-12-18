@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Head Simulator</title>
+<style>
+  :root { --bg:#1b1b1d; --panel:#242427; --line:#3a3a3f; --text:#e8e6e1; --muted:#9a978f; --accent:#d8c9a3; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, sans-serif; }
+  #app { display:grid; grid-template-columns: 1fr 320px; height:100%; }
+  #view { position:relative; min-height:0; }
+  #view canvas { display:block; width:100%; height:100%; }
+  #status { position:absolute; left:12px; top:10px; color:var(--muted); font-size:12px; pointer-events:none; white-space:pre; }
+  #cam { position:absolute; right:12px; bottom:12px; width:200px; border:1px solid var(--line); border-radius:6px; transform:scaleX(-1); display:none; }
+  #dot { position:absolute; width:10px; height:10px; border-radius:50%; background:#e0503c; display:none; pointer-events:none; }
+  aside { background:var(--panel); border-left:1px solid var(--line); overflow-y:auto; padding:12px 14px 40px; }
+  h1 { font-size:15px; margin:0 0 2px; color:var(--accent); font-weight:600; }
+  .sub { color:var(--muted); margin-bottom:10px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:16px 0 6px; border-top:1px solid var(--line); padding-top:12px; font-weight:600; }
+  label { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:5px 0; }
+  label span.v { color:var(--accent); min-width:44px; text-align:right; font-variant-numeric:tabular-nums; }
+  input[type=range] { flex:1; accent-color: var(--accent); }
+  button { background:#34343a; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:6px 9px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); color:#1b1b1d; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+  .note { color:var(--muted); font-size:12px; margin:4px 0; }
+  input[type=file] { width:100%; color:var(--muted); }
+  #readout { white-space:pre-wrap; margin-top:8px; font-family: ui-monospace, monospace; font-size:12px; color:var(--accent); }
+  body.present #app { grid-template-columns: 1fr; }
+  body.present aside, body.present #status, body.present #cam, body.present #dot { display:none !important; }
+  body.present #view { cursor:none; }
+  #demoPanel { display:flex; flex-direction:column; gap:10px; padding:18px 16px; }
+  #demoPanel .mode { text-align:left; font-size:15px; padding:14px 14px; display:flex; gap:12px; align-items:center; }
+  #demoPanel .mode b { display:inline-flex; width:26px; height:26px; border-radius:50%; border:1px solid currentColor; align-items:center; justify-content:center; font-size:13px; flex:none; }
+  #demoPanel .wide { margin-top:8px; padding:10px; }
+  #demoPanel .keys { color:var(--muted); font-size:12px; margin-top:auto; }
+  #distRow { display:none; }
+  .meter { height:8px; background:#34343a; border-radius:4px; overflow:hidden; }
+  #distBar { height:100%; width:0; background:linear-gradient(90deg, var(--accent), #e0503c); transition:width .15s; }
+  body:not(.advanced) #advanced { display:none; }
+  body.advanced #demoPanel { display:none; }
+  @media (max-width: 760px) { #app { grid-template-columns: 1fr; grid-template-rows: 55vh auto; } aside { border-left:0; border-top:1px solid var(--line); } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <div id="status">Loading model…</div>
+    <video id="cam" playsinline muted></video>
+    <div id="dot"></div>
+  </div>
+  <aside id="demoPanel">
+    <h1>While Summer Lasts</h1>
+    <div class="sub">Head simulator</div>
+    <button class="mode" data-mode="1"><b>1</b> Head + mechanism</button>
+    <button class="mode" data-mode="2"><b>2</b> Eye tracking</button>
+    <button class="mode" data-mode="3"><b>3</b> Voice (clean)</button>
+    <button class="mode" data-mode="4"><b>4</b> Voice (proximity distortion)</button>
+    <div class="note" style="margin-top:6px">View</div>
+    <div class="row">
+      <button id="vXray">X-ray shell (X)</button>
+      <button id="vHatch">Back hatch off (B)</button>
+    </div>
+    <div class="row">
+      <button id="v_front">Front</button><button id="v_three">3/4</button><button id="v_side">Side</button><button id="v_back">Back</button>
+    </div>
+    <div id="distRow"><div class="note">Distortion (closer = more broken)</div><div class="meter"><div id="distBar"></div></div></div>
+    <button id="btnPresent2" class="wide">Fullscreen (P)</button>
+    <div class="keys">Keys: <b>1</b>–<b>4</b> modes · <b>X</b> x-ray · <b>B</b> hatch · <b>P</b> fullscreen · <b>S</b> stop sound · <b>H</b> all controls</div>
+  </aside>
+  <aside id="advanced">
+    <h1>While Summer Lasts — head sim</h1>
+    <div class="sub">Eyes follow a face or the mouse. The jaw follows the song. The head itself never moves.</div>
+
+    <h2>View</h2>
+    <div class="row">
+      <button id="btnXray">X-ray shell</button>
+      <button id="btnHatch">Hide back hatch</button>
+      <button id="btnFront">Front</button>
+      <button id="btnSide">Side</button>
+    </div>
+
+    <h2>Eyes</h2>
+    <div class="row">
+      <button id="btnMouse" class="on">Follow mouse</button>
+      <button id="btnWebcam">Follow people (webcam)</button>
+      <button id="btnCamMirror" title="Use if the eyes move the wrong way">Mirror camera</button>
+    </div>
+    <div class="row"><button id="btnPresent">Presentation mode (P)</button></div>
+    <div class="note">Presentation mode hides this panel and the webcam preview and goes fullscreen. Press P or Esc to leave.</div>
+    <label>Eye size <input id="eyeSize" type="range" min="1" max="2.2" step="0.05" value="1.6"><span class="v" id="eyeSizeV"></span></label>
+    <label>Eyes forward (mm) <input id="eyeFwd" type="range" min="0" max="20" step="0.5" value="0"><span class="v" id="eyeFwdV"></span></label>
+    <label>Eye spacing <input id="eyeSpread" type="range" min="0" max="1" step="0.05" value="0.3"><span class="v" id="eyeSpreadV"></span></label>
+    <label>Socket blend width <input id="socketBlend" type="range" min="0.7" max="1.6" step="0.05" value="1"><span class="v" id="socketBlendV"></span></label>
+    <label>Webcam tracking gain <input id="camGain" type="range" min="0.5" max="2.5" step="0.05" value="1.3"><span class="v" id="camGainV"></span></label>
+    <label>Webcam up/down offset <input id="camYOff" type="range" min="-1" max="1" step="0.05" value="0"><span class="v" id="camYOffV"></span></label>
+    <label>Smoothing <input id="eyeSmooth" type="range" min="0" max="0.97" step="0.01" value="0.85"><span class="v" id="eyeSmoothV"></span></label>
+    <label>Pan range (°) <input id="panMax" type="range" min="5" max="35" step="1" value="22"><span class="v" id="panMaxV"></span></label>
+    <label>Tilt range (°) <input id="tiltMax" type="range" min="3" max="25" step="1" value="12"><span class="v" id="tiltMaxV"></span></label>
+    <label>Saccade jitter (°) <input id="jitter" type="range" min="0" max="4" step="0.1" value="0.8"><span class="v" id="jitterV"></span></label>
+    <label>Look-ahead before sound (ms) <input id="lead" type="range" min="0" max="600" step="10" value="250"><span class="v" id="leadV"></span></label>
+    <div class="note">No blinking: the eyes have no lids, which is part of the uncanny effect.</div>
+
+    <h2>Jaw</h2>
+    <div class="note">Song (plays through the speakers):</div>
+    <input id="file" type="file" accept="audio/*">
+    <div class="note">Vocals stem for the jaw (optional, from split_vocals.bat):</div>
+    <input id="jawFile" type="file" accept="audio/*">
+    <div class="row">
+      <button id="btnPlay">Play</button>
+      <button id="btnDemo">Demo voice</button>
+      <button id="btnStop">Stop</button>
+    </div>
+    <label>Loop the song <input id="loop" type="checkbox" checked></label>
+    <label>Voice only (ignore drone, bass and drums) <input id="voiceOnly" type="checkbox" checked></label>
+    <label>Gain <input id="gain" type="range" min="0.5" max="4" step="0.05" value="2.6"><span class="v" id="gainV"></span></label>
+    <label>Threshold <input id="thresh" type="range" min="0" max="0.6" step="0.01" value="0.28"><span class="v" id="threshV"></span></label>
+    <label>Max opening (°) <input id="jawMax" type="range" min="2" max="15" step="0.5" value="12"><span class="v" id="jawMaxV"></span></label>
+    <label>Attack <input id="attack" type="range" min="0.05" max="1" step="0.01" value="0.7"><span class="v" id="attackV"></span></label>
+    <label>Release <input id="release" type="range" min="0.02" max="1" step="0.01" value="0.35"><span class="v" id="releaseV"></span></label>
+    <label>Jaw lag behind voice (ms) <input id="lag" type="range" min="0" max="300" step="10" value="120"><span class="v" id="lagV"></span></label>
+    <label>Steps (0 = smooth) <input id="steps" type="range" min="0" max="6" step="1" value="0"><span class="v" id="stepsV"></span></label>
+    <div class="note">Steps above 0 make the jaw snap between a few positions, like a cheap puppet.</div>
+    <div class="row"><button id="btnTrack">Export jaw track for Arduino</button></div>
+    <div class="note">Uses the loaded song and the settings above. Saves <b>jaw_track.h</b> at 50 frames per second, for the standalone mode in the Arduino sketch.</div>
+
+    <h2>Proximity mood</h2>
+    <div class="note">The closer someone stands, the creepier it gets. Far: the song in a big room. Near: the band muffles and the voice comes forward, clear and intimate. Close: a doubled, warbling, gritty, trembling voice, a lagging puppet jaw and a locked stare. Needs the vocals stem (the presentation link loads it).</div>
+    <label>Creepiness amount <input id="creep" type="range" min="0" max="1" step="0.05" value="1"><span class="v" id="creepV"></span></label>
+    <label>Person size when far <input id="farSize" type="range" min="0.03" max="0.3" step="0.01" value="0.1"><span class="v" id="farSizeV"></span></label>
+    <label>Person size when close <input id="nearSize" type="range" min="0.15" max="0.8" step="0.01" value="0.38"><span class="v" id="nearSizeV"></span></label>
+    <label>Test proximity (-0.1 = use camera) <input id="proxManual" type="range" min="-0.1" max="1" step="0.05" value="-0.1"><span class="v" id="proxManualV"></span></label>
+    <div class="note">Calibrate: stand where "far" should start and read <i>person size</i> below, set it as far; do the same up close.</div>
+    <div id="readout"></div>
+
+    <h2>Servos (real head)</h2>
+    <label>Pan centre <input id="panC" type="range" min="45" max="135" step="1" value="90"><span class="v" id="panCV"></span></label>
+    <label>Tilt centre <input id="tiltC" type="range" min="45" max="135" step="1" value="90"><span class="v" id="tiltCV"></span></label>
+    <label>Jaw closed <input id="jawC" type="range" min="30" max="150" step="1" value="90"><span class="v" id="jawCV"></span></label>
+    <label>Servo° per eye° <input id="eyeRatio" type="range" min="0.5" max="4" step="0.1" value="1.6"><span class="v" id="eyeRatioV"></span></label>
+    <label>Servo° per jaw° <input id="jawRatio" type="range" min="0.5" max="6" step="0.1" value="2.5"><span class="v" id="jawRatioV"></span></label>
+    <div class="row">
+      <button id="invPan">Invert pan</button><button id="invTilt">Invert tilt</button><button id="invJaw">Invert jaw</button>
+    </div>
+    <div class="row"><button id="btnSerial">Connect Arduino (USB)</button></div>
+    <div class="note">Uses Web Serial, so Chrome or Edge only. Sends <code>P90 T90 J90</code> lines at 115200 baud.</div>
+  </aside>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
