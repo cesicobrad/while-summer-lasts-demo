@@ -315,7 +315,7 @@ function updateMood(now, dt) {
   set(mood.songLP.frequency, 18000 * Math.pow(650 / 18000, Math.pow(c, 1.3)));
   set(mood.songDry.gain, 1 - 0.7 * c);
   set(mood.songWet.gain, 0.4 * (1 - c));
-  set(mood.voxOut.gain, 1.5 * ss(0.12, 0.65, c));
+  set(mood.voxOut.gain, demoMode === 4 ? 1 : 1.5 * ss(0.12, 0.65, c));
   set(mood.presence.gain, 9 * ss(0.1, 0.6, c));
   set(mood.low.gain, -10 * ss(0.75, 1, c));
   set(mood.drive.gain, 0.6 * ss(0.55, 1, c));
@@ -691,9 +691,8 @@ async function playVoice(distorted) {
   if (!audioBuffer) { setStatus('Voice still loading…'); return; }
   stopAudio(); ctx().resume();
   if (songPeak) liveShaper = makeJawShaper(songPeak);
-  if (distorted) await buildDist();
   const s = actx.createBufferSource(); s.buffer = audioBuffer; s.loop = true;   // the file is crossfaded to loop seamlessly
-  if (distorted) { s.connect(dist.in); dist.wobG.connect(s.playbackRate); dist.flutG.connect(s.playbackRate); }
+  if (distorted) { s.connect(mood.voxIn); s.connect(voiceEl.checked ? hp : analyser); }   // sound: mood vocal chain; jaw: analyser
   else s.connect(tap);   // tap -> speakers + jaw analyser, exactly like the old demo
   s.start(actx.currentTime + 0.03);
   voiceSrc = s; voiceMode = distorted ? 4 : 3;
@@ -752,7 +751,7 @@ const MODES = {
   1: { name: 'Head + mechanism', eye: 1, xray: false, hatch: false, voice: 0 },
   2: { name: 'Eye tracking', eye: 1.7, xray: false, hatch: false, voice: 0 },
   3: { name: 'Voice (clean)', eye: 1.7, xray: false, hatch: false, voice: 3 },
-  4: { name: 'Voice (proximity distortion)', eye: 1.7, xray: false, hatch: false, voice: 4 },
+  4: { name: 'Voice (proximity)', eye: 1.7, xray: false, hatch: false, voice: 4 },
 };
 function setSlider(id, v) { const el = $(id); el.value = v; el.dispatchEvent(new Event('input')); }
 function frameCamera() {
@@ -770,7 +769,7 @@ function setMode(n) {
   if (gazeMode !== 'webcam' && n !== 1) startWebcam();
   if (m.voice) playVoice(m.voice === 4); else stopAudio();
   document.querySelectorAll('#demoPanel .mode').forEach((b) => b.classList.toggle('on', +b.dataset.mode === n));
-  $('distRow').style.display = n === 4 ? 'block' : 'none';
+  $('distRow').style.display = 'none';
   setStatus(m.name);
 }
 document.querySelectorAll('#demoPanel .mode').forEach((b) => { b.onclick = () => setMode(+b.dataset.mode); });
