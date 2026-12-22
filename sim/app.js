@@ -127,6 +127,8 @@ $('btnSide').onclick = () => { camera.position.set(-0.75, 0.13, 0.05); controls.
 
 // ---------- gaze targets: mouse or webcam ----------
 let gazeMode = 'mouse';
+// ?mouse=1: no webcam at all. The normal-eyed head follows the mouse, and the pointer near the face counts as standing close.
+const MOUSE_ONLY = new URLSearchParams(location.search).get('mouse') === '1';
 const target = { x: 0, y: 0, seen: false };   // -1..1, +x = head's left (viewer's right), +y = up
 view.addEventListener('pointermove', (e) => {
   if (gazeMode !== 'mouse') return;
@@ -305,6 +307,7 @@ const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t
 function updateMood(now, dt) {
   let raw = 0;
   if (gazeMode === 'webcam' && trk.has && now - trk.lastSeen < 900) raw = clamp((trk.size - P.farSize) / Math.max(0.01, P.nearSize - P.farSize), 0, 1);
+  if (MOUSE_ONLY && !mouseOut) raw = clamp(1.15 - Math.hypot(target.x, target.y) * 1.3, 0, 1);
   if (P.proxManual >= 0) raw = P.proxManual;
   const tau = raw > prox ? 0.6 : 1.5;   // creeps in fairly fast, lets go slowly
   prox += (raw - prox) * (1 - Math.exp(-dt / tau));
@@ -601,7 +604,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'p' || e.key === 'P' || e.key === 'F2') { e.preventDefault(); setPresent(!document.body.classList.contains('present')); }
 });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setPresent(false); });
-if (qp.get('webcam') === '1') startWebcam();
+if (qp.get('webcam') === '1' && !MOUSE_ONLY) startWebcam();
 if (qp.get('present') === '1') { document.body.classList.add('present'); camera.position.set(0, 0.115, 0.56); controls.target.set(0, 0.095, 0); }
 
 // =====================================================================================
@@ -763,10 +766,10 @@ function frameCamera() {
 function setMode(n) {
   const m = MODES[n]; if (!m) return;
   demoMode = n;
-  setSlider('eyeSize', m.eye);
+  setSlider('eyeSize', MOUSE_ONLY ? 1 : m.eye);
   setXray(m.xray); setHatch(m.hatch);
   frameCamera();
-  if (gazeMode !== 'webcam' && n !== 1) startWebcam();
+  if (!MOUSE_ONLY && gazeMode !== 'webcam' && n !== 1) startWebcam();
   if (m.voice) playVoice(m.voice === 4); else stopAudio();
   document.querySelectorAll('#demoPanel .mode').forEach((b) => b.classList.toggle('on', +b.dataset.mode === n));
   $('distRow').style.display = 'none';
@@ -791,5 +794,5 @@ addEventListener('keydown', (e) => {
 // frame the camera again when entering/leaving fullscreen so the head fills the screen in every mode
 new MutationObserver(() => { if (demoMode) frameCamera(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 // start in mode 1 once the model is in (silent, so no autoplay problem); the camera starts on the first mode that needs it
-addEventListener('model-ready', () => { if (qp.get('advanced') === '1') document.body.classList.add('advanced'); setMode(+(qp.get('mode') || 1)); });
-if (rig.shells.length) setMode(+(qp.get('mode') || 1));
+addEventListener('model-ready', () => { if (qp.get('advanced') === '1') document.body.classList.add('advanced'); setMode(+(qp.get('mode') || (MOUSE_ONLY ? 2 : 1))); });
+if (rig.shells.length) setMode(+(qp.get('mode') || (MOUSE_ONLY ? 2 : 1)));
